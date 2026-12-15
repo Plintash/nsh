@@ -132,6 +132,9 @@ An overlay reports what usually closes a popup and leaves the decision to you:
   listens to it only, in the window where the key is pressed: each window of the app's own closes its own overlays. It
   takes them before the pages and `BackHandler`. A [Dialog](./dialog.md) opened above the overlay takes them first;
   the overlay hears them again once no dialog is open above it.
+- Set `closing` while an exit animation runs. A closing overlay stays mounted, but Escape, back and presses outside
+  skip it and go to what is under it. Setting `closing` back to `false` restores them if you reopen the overlay before
+  unmounting it.
 
 To block the screen behind a popup, put a second overlay under it with `class="inset-0"` and an `onPress` that closes
 both: that is how [Sheet](./sheet.md) and the phone presentation of [Popover](./popover.md) work.
@@ -145,6 +148,7 @@ both: that is how [Sheet](./sheet.md) and the phone presentation of [Popover](./
 | `align` | `.align(..)` | `"start" \| "center" \| "end"` | `"center"` | How it lines up with the anchor along that side. |
 | `offset` | `.offset(px(..))` | `number` | `0` | The gap between the anchor and the overlay. |
 | `margin` | `.margin(px(..))` | `number` | `0` | The distance it keeps from the edges of the safe area (on the desktops, of the screen's work area). |
+| `closing` | `.closing(..)` | `boolean` | `false` | Marks the overlay as leaving during an exit animation so `onPressOutside` and `onCancel` yield to what is under it. |
 | `children` | `.child(..)` | `JSX.Element` | none | What it shows. |
 | `class`, `style` | style methods | `string`, `StyleProp<ViewStyle>` | none | Its look and, without an anchor, where it is. |
 

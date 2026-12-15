@@ -507,15 +507,37 @@ frame id:overlay 322 4 50 10
 # bottoms lined up.
 tap id:box
 frame id:overlay 309 60 50 10
+# While closing, it stays mounted and yields presses outside and Escape to
+# the overlay underneath.
+tap id:toggle-closing
+expect OverlayContent
+expect Closing state
+touch start text:"At a point" 5 5
+touch end
+expect Under outside
+expect Closing state
+absent Pressed outside
+key escape
+expect Under cancel
+expect OverlayContent
+# Clearing closing restores outside presses and Escape before closing it.
+tap id:toggle-closing
+expect Reopened state
+listens id:overlay onPressOutside
+touch start text:"At a point" 5 5
+touch end
+expect Pressed outside
 # Escape or back.
-event text:OverlayContent onCancel
+key escape
 absent OverlayContent
+absent Under cancel
 covers [nsh] Overlay
 covers [props] anchor
 covers [props] placement
 covers [props] align
 covers [props] offset
 covers [props] margin
+covers [props] closing
 covers [events] onPosition
 covers [events] onPressOutside
 covers [events] onCancel

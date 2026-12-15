@@ -200,8 +200,8 @@ pub(super) struct OverlayState {
     /// Internal (`OverlayProp::PassSecondaryPress`): a press outside leaves
     /// it open, so a secondary click outside it is not only its.
     pub(super) pass_secondary_press: bool,
-    /// Internal (`OverlayProp::Closing`): on its way out, it takes no
-    /// Escape, back or presses outside.
+    /// On its way out (`OverlayProp::Closing`): takes no Escape, back or
+    /// presses outside.
     pub(super) closing: bool,
     /// Internal (`OverlayProp::EscapeOnly`): its `onCancel` hears Escape,
     /// not the back button.

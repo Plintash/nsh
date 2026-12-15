@@ -110,6 +110,7 @@ fn more_button() -> impl IntoElement {
 
 - 手指或鼠标按键在浮层、它的锚点以及它内部的浮层之外按下时，触发 `onPressOutside`。这次按压会继续传给下面的内容。
 - 按下 Escape、Android 返回键或在 iOS 上使用 VoiceOver 的退出手势时触发 `onCancel`，只发给按键所在窗口中监听它的最上层浮层：应用自己的每个窗口各自关闭自己的浮层。它先于页面和 `BackHandler` 收到这些按键。在浮层之上打开的 [Dialog](./dialog.md) 会先收到这些按键；上面不再有打开的对话框时，浮层才会再次收到。
+- 退出动画播放期间可以设置 `closing`。设为 `true` 时浮层仍保留在视图中，但 Escape、返回键和外部按压都会跳过它，直接落到下方内容。如果在卸载前重新打开浮层，将 `closing` 设回 `false` 即可恢复接收。
 
 要挡住弹出层后面的屏幕，在它下面再放一个 `class="inset-0"`、带有关闭两者的 `onPress` 的浮层：[Sheet](./sheet.md) 和 [Popover](./popover.md) 在手机上的呈现方式就是这样实现的。
 
@@ -124,6 +125,7 @@ fn more_button() -> impl IntoElement {
 | `align` | `.align(..)` | `"start" \| "center" \| "end"` | `"center"` | 它沿这一侧如何与锚点对齐。 |
 | `offset` | `.offset(px(..))` | `number` | `0` | 锚点与浮层之间的间距。 |
 | `margin` | `.margin(px(..))` | `number` | `0` | 它与安全区边缘保持的距离（在桌面平台上是屏幕工作区的边缘）。 |
+| `closing` | `.closing(..)` | `boolean` | `false` | 在退出动画期间将浮层标记为正在关闭，使 `onPressOutside` 和 `onCancel` 让位给下方内容。 |
 | `children` | `.child(..)` | `JSX.Element` | 无 | 它显示的内容。 |
 | `class`、`style` | 样式方法 | `string`、`StyleProp<ViewStyle>` | 无 | 它的外观，以及没有锚点时它的位置。 |
 

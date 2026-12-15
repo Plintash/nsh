@@ -11828,6 +11828,48 @@ fn supported_orientations_decode_per_element() {
 }
 
 #[test]
+fn overlay_closing_decodes_resets_and_is_declared() {
+    use crate::{
+        OverlayProp,
+        js::host::{HostCx, HostProps},
+    };
+    let decode = |value: HostTestValue<'_>| {
+        let mut cx = HostCx::for_element(Tag::Overlay);
+        let prop = <Prop as HostProps>::decode("closing", &value, &mut cx)
+            .expect("a closing prop")
+            .expect("a value");
+        assert!(cx.warnings.is_empty(), "{:?}", cx.warnings);
+        prop
+    };
+    assert_eq!(
+        decode(HostTestValue::Bool(true)),
+        Prop::Overlay(OverlayProp::Closing(true))
+    );
+    assert_eq!(
+        decode(HostTestValue::Bool(false)),
+        Prop::Overlay(OverlayProp::Closing(false))
+    );
+    assert_eq!(
+        decode(HostTestValue::Null),
+        Prop::Overlay(OverlayProp::Closing(false))
+    );
+    assert_eq!(
+        Prop::Overlay(OverlayProp::Closing(true)).reset(),
+        Some(Prop::Overlay(OverlayProp::Closing(false)))
+    );
+    let decls = crate::js::host::declarations();
+    let interface = decls
+        .split("export interface OverlayHostProps {")
+        .nth(1)
+        .and_then(|rest| rest.split("\n}").next())
+        .expect("OverlayHostProps declaration");
+    assert!(
+        interface.contains("closing?: boolean;"),
+        "OverlayHostProps should declare `closing?: boolean;`, got:\n{interface}"
+    );
+}
+
+#[test]
 fn macos_backdrop_decodes_and_survives_restyling() {
     use crate::{
         MacOsBackdrop, MacOsBackdropBlending, MacOsBackdropMaterial, MacOsBackdropState,
@@ -72183,6 +72225,85 @@ fn an_overlay_on_its_way_out_leaves_presses_outside_and_secondary_clicks() {
     assert_eq!(
         pressed.iter().map(|&(id, _)| id).collect::<Vec<_>>(),
         vec![6]
+    );
+}
+
+#[test]
+fn an_overlay_mounted_with_closing_true_yields_from_first_commit() {
+    use StyleValue::Number;
+    let mut c = core();
+    add(&mut c, 2, Tag::View, ROOT_ID, &[("height", Number(40.0))]);
+    add(&mut c, 3, Tag::View, ROOT_ID, &[("height", Number(40.0))]);
+    add(&mut c, 4, Tag::Overlay, 2, &[]);
+    let events_for = |batch: &crate::mount::MountBatch, target: NodeId| {
+        batch.items.iter().rev().find_map(|i| match i {
+            MountItem::Events { id, events } if *id == target => Some(*events),
+            _ => None,
+        })
+    };
+    let escape_bound = |batch: &crate::mount::MountBatch| {
+        batch.items.iter().rev().find_map(|i| match i {
+            MountItem::Keymap(k) => {
+                Some(k.bindings().iter().any(|b| b.id == overlay::ESCAPE_BINDING))
+            }
+            _ => None,
+        })
+    };
+    apply(
+        &mut c,
+        vec![
+            overlay_prop(
+                4,
+                crate::OverlayProp::Anchor(crate::overlay::OverlayAnchor::Node(2)),
+            ),
+            Op::Listen {
+                id: 4,
+                event: EventKind::Cancel,
+                enabled: true,
+            },
+            Op::Listen {
+                id: 4,
+                event: EventKind::PressOutside,
+                enabled: true,
+            },
+            overlay_prop(4, crate::OverlayProp::Closing(true)),
+        ],
+    );
+    let batch = c.commit().unwrap();
+    assert!(!c.closes_on_press_outside(4));
+    assert!(
+        events_for(&batch, 4).is_none_or(|e| !e.contains(EventKind::PressOutside)),
+        "closing overlay mounts without PressOutside"
+    );
+    assert!(
+        events_for(&batch, ROOT_ID).is_none_or(|e| !e.contains(EventKind::PressOutside)),
+        "root mounts without PressOutside while only overlay is closing"
+    );
+    assert_ne!(escape_bound(&batch), Some(true));
+    assert!(!c.overlay_cancel(ROOT_ID, false));
+    assert!(!c.overlay_cancel(ROOT_ID, true));
+    js_events(&mut c);
+    c.component_event(ROOT_ID, EventKind::Touch, &touch_down(vec![3, ROOT_ID]));
+    assert!(js_events(&mut c).is_empty());
+
+    // Clearing `closing` activates both cancel and outside-press handling.
+    apply(
+        &mut c,
+        vec![overlay_prop(4, crate::OverlayProp::Closing(false))],
+    );
+    let batch = c.commit().unwrap();
+    assert!(c.closes_on_press_outside(4));
+    assert!(events_for(&batch, 4).is_some_and(|e| e.contains(EventKind::PressOutside)));
+    assert!(events_for(&batch, ROOT_ID).is_some_and(|e| e.contains(EventKind::PressOutside)));
+    assert_eq!(escape_bound(&batch), Some(true));
+    js_events(&mut c);
+    assert!(c.overlay_cancel(ROOT_ID, false));
+    assert!(js_events(&mut c).contains(&(4, EventKind::Cancel, EventPayload::None)));
+    c.component_event(ROOT_ID, EventKind::Touch, &touch_down(vec![3, ROOT_ID]));
+    assert!(
+        js_events(&mut c)
+            .iter()
+            .any(|(id, kind, _)| *id == 4 && *kind == EventKind::PressOutside)
     );
 }
 

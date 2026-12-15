@@ -50,6 +50,7 @@ mod native;
 mod net;
 mod notifications;
 mod open_url;
+mod overlay;
 mod package;
 mod parity;
 mod platform;

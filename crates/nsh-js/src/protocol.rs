@@ -2282,4 +2282,35 @@ mod tests {
             assert_eq!(b.update, Some(LayoutTransition::spring(spring)));
         });
     }
+
+    #[test]
+    fn overlay_closing_prop_decodes_from_js() {
+        let rt = Runtime::new().unwrap();
+        let cx = Context::full(&rt).unwrap();
+        cx.with(|cx| {
+            for (expr, expected) in [("true", true), ("false", false), ("undefined", false)] {
+                let mut warnings = Warnings::default();
+                let value = cx.eval(format!("({expr})")).unwrap();
+                let op = decode_prop(
+                    4,
+                    Some(nsh_core::Tag::Overlay),
+                    "closing",
+                    value,
+                    &mut warnings,
+                )
+                .unwrap();
+                assert!(warnings.seen.is_empty(), "{:?}", warnings.seen);
+                assert!(
+                    matches!(
+                        op,
+                        Some(Op::SetProp {
+                            id: 4,
+                            prop: Prop::Overlay(nsh_core::OverlayProp::Closing(v)),
+                        }) if v == expected
+                    ),
+                    "expected OverlayProp::Closing({expected}) for `{expr}`, got {op:?}"
+                );
+            }
+        });
+    }
 }

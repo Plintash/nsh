@@ -2786,11 +2786,10 @@ pub enum OverlayProp {
     #[doc(hidden)]
     #[prop(reset = OverlayProp::PassSecondaryPress(false))]
     PassSecondaryPress(bool),
-    /// Internal (components): it is on its way out (`nsh-base`'s popups
-    /// while their exit transitions run), so it takes no Escape, back or
-    /// presses outside: they go to what is under it.
-    #[doc(hidden)]
-    #[prop(reset = OverlayProp::Closing(false))]
+    /// `closing`: the overlay is on its way out (default `false`), so its
+    /// `onCancel` and `onPressOutside` yield to what is under it while an
+    /// exit animation runs.
+    #[prop(js = "closing", on = OVERLAY)]
     Closing(bool),
     /// Internal (components): it hears Escape but not the back button or
     /// VoiceOver's escape gesture (`nsh-base`'s toast stack, which the app
