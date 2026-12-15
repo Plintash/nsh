@@ -257,7 +257,7 @@ nsh package [ENTRY] --target ios|ios-simulator|android|macos|linux|windows|web|t
 
 | 参数 | 说明 |
 |---|---|
-| `--target <TARGET>` | 必填。`ios`：iOS 设备，签名的 `.ipa`（不带 `--sign` 时为未签名的 `.app`）。`ios-simulator`：ad hoc 签名的 `.app`。`android`：签名的 `.apk`。`macos`：签名的 `.app`（不带 `--sign` 时为 ad hoc 签名）（[macOS](./macos.md#打包)）。`linux`：一个目录 `<Name>/`（可执行文件、`nsh/`、`.desktop` 文件）和 `<Name>.tar.gz`（[Linux](./linux.md#打包)）。`windows`：一个目录 `<Name>\`（`<Name>.exe`、`nsh\`）、`<Name>.zip`、Inno Setup 脚本 `<Name>.iss`，以及装有 Inno Setup 时生成的安装程序 `<Name>-setup.exe`（[Windows](./windows.md#打包)）。`web`：一个目录 `<Name>/`，即静态站点（`index.html` 和以内容命名的文件）（[Web](./web.md#发布应用)）。`tui`：当前机器的一个目录 `<Name>/`（终端可执行文件、`nsh/`）和 `<Name>.tar.gz`（[TUI](./tui.md#打包)）。其他名字为在 NSH 之外构建的同名平台打包（[外部 target](#外部-target)）。 |
+| `--target <TARGET>` | 必填。`ios`：iOS 设备，签名的 `.ipa`（不带 `--sign` 时为未签名的 `.app`）。`ios-simulator`：ad hoc 签名的 `.app`。`android`：签名的 `.apk`。`macos`：签名的 `.app`（不带 `--sign` 时为 ad hoc 签名，带 `--no-sign` 时为未签名的 `.app`）（[macOS](./macos.md#打包)）。`linux`：一个目录 `<Name>/`（可执行文件、`nsh/`、`.desktop` 文件）和 `<Name>.tar.gz`（[Linux](./linux.md#打包)）。`windows`：一个目录 `<Name>\`（`<Name>.exe`、`nsh\`）、`<Name>.zip`、Inno Setup 脚本 `<Name>.iss`，以及装有 Inno Setup 时生成的安装程序 `<Name>-setup.exe`（[Windows](./windows.md#打包)）。`web`：一个目录 `<Name>/`，即静态站点（`index.html` 和以内容命名的文件）（[Web](./web.md#发布应用)）。`tui`：当前机器的一个目录 `<Name>/`（终端可执行文件、`nsh/`）和 `<Name>.tar.gz`（[TUI](./tui.md#打包)）。其他名字为在 NSH 之外构建的同名平台打包（[外部 target](#外部-target)）。 |
 | `-o, --out <OUT>` | 输出目录（默认 `.nsh/out`）。 |
 | `--name <NAME>` | 显示名称。 |
 | `--id <ID>` | Bundle identifier，例如 `com.example.app`。 |
@@ -265,6 +265,7 @@ nsh package [ENTRY] --target ios|ios-simulator|android|macos|linux|windows|web|t
 | `--build <BUILD>` | 构建号。 |
 | `--icon <ICON>` | 应用图标：正方形 PNG，最好是 1024×1024。 |
 | `--sign <IDENTITY>` | iOS 设备和 macOS：代码签名身份，例如 `"Apple Development: …"` 或 `"Developer ID Application: …"`。在 macOS 上启用 Hardened Runtime 和安全时间戳。 |
+| `--no-sign` | macOS：只组装 `.app`，跳过代码签名、校验和更新压缩包。不能与 `--sign`、`--profile`、`--format pkg`、`--installer-sign` 或 `--run` 同时使用。 |
 | `--profile <FILE>` | iOS 设备：描述文件（`.mobileprovision`），entitlements 取自其中。可以重复传入，给每个应用扩展（`nsh.json` `ios.extensions`）各传一个。macOS：应用的描述文件（`.provisionprofile`），会被嵌入，授予只有描述文件才能授予的 entitlements 和应用身份；配合 `--format pkg` 时为 Mac App Store 描述文件（见[打包](./packaging.md#the-mac-app-store)）。 |
 | `--installer-sign <IDENTITY>` | macOS `--format pkg`：为安装包签名的身份，例如 `"3rd Party Mac Developer Installer: …"`。 |
 | `--keystore <FILE>` | Android：release keystore。默认使用 `~/.android/debug.keystore` 中的调试密钥（不存在时创建）。 |

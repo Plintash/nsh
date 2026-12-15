@@ -115,6 +115,7 @@ nsh package --target android --app-version 1.4.0 --build 42
 | `--build <n>` | 构建号。 |
 | `--icon <png>` | 应用图标：一张正方形 PNG，最好是 1024×1024。 |
 | `--sign <identity>` | iOS 和 macOS：代码签名身份（用于 iOS 真机，或启用 Hardened Runtime 和安全时间戳的 macOS 包）。 |
+| `--no-sign` | macOS：只组装 `.app`，跳过代码签名、校验和更新压缩包。 |
 | `--profile <file>` | iOS：用于真机的描述文件（`.mobileprovision`）。可以重复传入，给每个[应用扩展](#应用扩展)各传一个。macOS：应用的描述文件（`.provisionprofile`），会被嵌入，并授予只有描述文件才能授予的 entitlements；`--format pkg` 需要 Mac App Store 描述文件。 |
 | `--installer-sign <identity>` | macOS `--format pkg`：为安装包签名的身份（`3rd Party Mac Developer Installer: …`），见 [Mac App Store](#the-mac-app-store)。 |
 | `--keystore <file>` | Android：release keystore（默认使用 debug 密钥）。 |
@@ -481,6 +482,14 @@ nsh package --target macos --sign "Developer ID Application: Example Inc (ABCDE1
 ```
 
 使用证书签名时，NSH 会按公证要求启用 Hardened Runtime（`--options runtime`）和安全时间戳（`--timestamp`），先由内向外签名所有嵌套扩展及其内嵌框架/动态库，再签名 `.app`，并用 `codesign --verify --deep --strict` 校验结果。
+
+要在 NSH 之外签名（例如在独立的远程签名主机上），传入 `--no-sign`：
+
+```sh
+nsh package --target macos --no-sign
+```
+
+`--no-sign` 只组装 `.app`，跳过代码签名、签名校验和更新压缩包。归档或分发前，需要自行签名应用及其嵌套扩展，并传入所需的 entitlements。
 
 应用运行在本机的处理器上。`--arch` 可以换成别的：`x86_64` 面向 Intel Mac，`arm64` 面向 Apple 芯片，`universal` 把两者合在一个可执行文件里。为另一种处理器编 runner
 需要它的 Rust target：

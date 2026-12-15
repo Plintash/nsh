@@ -31,7 +31,9 @@
   `Contents/Resources/nsh/` holding `bundle.nshc`, `assets/` and `app.json` (the window title, appearance and nsh.json
   `window`), the icon as `AppIcon.icns` (`sips`), any `macos.extensions` in `Contents/PlugIns/`, signed ad hoc
   (`codesign -s -`) by default or with `--sign <identity>` (`--options runtime --timestamp`, Hardened Runtime) and
-  verified with `codesign --verify --deep --strict`; `--run` opens it. `--profile <file.provisionprofile>` embeds the
+  verified with `codesign --verify --deep --strict`; `--run` opens it. `--no-sign` assembles the `.app` only and skips
+  signing, verification and the updater archive (rejected with `--sign`, `--profile`, `--format pkg`,
+  `--installer-sign` or `--run`). `--profile <file.provisionprofile>` embeds the
   app's profile as `Contents/embedded.provisionprofile`, read and checked before the build: the app's identity comes
   from it and entitlements only a profile grants are checked against it (`provisioning.rs` `macos_entitlements`).
   `--format pkg` is the Mac App Store package: sandboxed, signed under a Mac App Store profile, extended attributes

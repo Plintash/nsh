@@ -695,6 +695,7 @@ fn package_for_run(
         config,
         id: None,
         sign: None,
+        no_sign: false,
         profiles: &[],
         installer_sign: None,
         keystore: None,

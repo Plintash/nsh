@@ -141,7 +141,8 @@ Writes an app bundle:
 Without `--sign`, the `.app` is signed ad hoc so it runs on the Mac that built it. Pass `--sign <identity>` (for
 example `"Developer ID Application: …"`) to sign any nested extensions and the app with Hardened Runtime and a secure
 timestamp (`codesign --options runtime --timestamp`), ready to notarize and distribute; NSH verifies the signed bundle
-with `codesign --verify --deep --strict`. `--run` opens the app after packaging it. See
+with `codesign --verify --deep --strict`. Pass `--no-sign` to assemble an unsigned `.app` without signing or creating
+an update archive, when an external pipeline signs the bundle. `--run` opens the app after packaging it. See
 [Packaging: macOS](./packaging.md#macos).
 
 A TSX app's executable has only the parts of `nsh/base` the app imports. On Apple silicon, `nsh package` links nsh's

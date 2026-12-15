@@ -134,6 +134,7 @@ writes them in its platform's own form:
 | `--build <n>` | Build number. |
 | `--icon <png>` | App icon: a square PNG, ideally 1024×1024. |
 | `--sign <identity>` | iOS and macOS: the code signing identity (for iOS devices, or macOS packages with Hardened Runtime and a secure timestamp). |
+| `--no-sign` | macOS: assemble the `.app` without signing it or writing an update archive. |
 | `--profile <file>` | iOS: the provisioning profile for devices (`.mobileprovision`). Repeat it to give each [app extension](#app-extensions) its own. macOS: the app's profile (`.provisionprofile`), embedded and granting the entitlements only a profile can; a Mac App Store profile for `--format pkg`. |
 | `--installer-sign <identity>` | macOS `--format pkg`: the identity that signs the installer package (`3rd Party Mac Developer Installer: …`), see [The Mac App Store](#the-mac-app-store). |
 | `--keystore <file>` | Android: a release keystore (default: the debug key). |
@@ -568,6 +569,16 @@ nsh package --target macos --sign "Developer ID Application: Example Inc (ABCDE1
 When signed with a certificate, NSH enables Hardened Runtime (`--options runtime`) and a secure timestamp
 (`--timestamp`) as notarization requires, signs any embedded extensions and their nested frameworks/libraries inside-out
 first, signs the `.app`, and verifies the result with `codesign --verify --deep --strict`.
+
+To sign the app outside NSH, such as on a remote signing host, pass `--no-sign`:
+
+```sh
+nsh package --target macos --no-sign
+```
+
+`--no-sign` assembles the `.app` bundle only. It skips code signing, signature verification and the updater archive.
+Sign the bundle and any embedded extensions yourself, passing any required entitlements, before archiving or
+distributing the app.
 
 The app runs on this Mac's processor. `--arch` picks another: `x86_64` for Intel Macs, `arm64` for Apple silicon, or
 `universal` for both in one executable. A runner for another processor needs its Rust target:

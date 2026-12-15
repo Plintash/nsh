@@ -822,6 +822,10 @@ struct PackageArgs {
     /// Store.
     #[arg(long)]
     sign: Option<String>,
+    /// macOS: assemble the `.app` without signing it or writing an update
+    /// archive, for external or remote signing pipelines.
+    #[arg(long, conflicts_with = "sign")]
+    no_sign: bool,
     /// Provisioning profile for devices (`.mobileprovision`). Repeat it to
     /// give each app extension (`nsh.json` `ios.extensions`) its own: every
     /// bundle takes the profile for its identifier. macOS: the app's
@@ -1564,6 +1568,7 @@ fn dispatch(command: Command) -> anyhow::Result<ExitCode> {
                 build,
                 icon,
                 sign,
+                no_sign,
                 profile,
                 installer_sign,
                 keystore,
@@ -1590,6 +1595,7 @@ fn dispatch(command: Command) -> anyhow::Result<ExitCode> {
                 config,
                 id: id.as_deref(),
                 sign: sign.as_deref(),
+                no_sign,
                 profiles: &profile,
                 installer_sign: installer_sign.as_deref(),
                 keystore: keystore.as_deref().map(|k| {
@@ -2187,6 +2193,33 @@ mod command_tests {
             cli.command,
             Command::Package(ref args) if args.sign.as_deref() == Some(identity)
         ));
+    }
+
+    #[test]
+    fn package_parses_no_sign_and_rejects_sign_conflict() {
+        let default = Cli::try_parse_from(["nsh", "package", "--target", "macos"]).unwrap();
+        assert!(matches!(
+            default.command,
+            Command::Package(ref args) if !args.no_sign && args.sign.is_none()
+        ));
+
+        let unsigned =
+            Cli::try_parse_from(["nsh", "package", "--target", "macos", "--no-sign"]).unwrap();
+        assert!(matches!(
+            unsigned.command,
+            Command::Package(ref args) if args.no_sign && args.sign.is_none()
+        ));
+
+        let conflict = Cli::try_parse_from([
+            "nsh",
+            "package",
+            "--target",
+            "macos",
+            "--no-sign",
+            "--sign",
+            "Developer ID Application: Example Inc (ABCDE12345)",
+        ]);
+        assert!(conflict.is_err());
     }
 
     #[test]

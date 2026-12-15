@@ -41,7 +41,8 @@ pub(crate) enum PackageTarget {
     /// Flatpak manifest (and bundle, with `flatpak-builder`), with
     /// `--format deb` or `rpm` a Debian or RPM package.
     Linux,
-    /// macOS (AppKit): a signed `.app` (ad hoc without `--sign`).
+    /// macOS (AppKit): a signed `.app` (ad hoc without `--sign`, unsigned
+    /// with `--no-sign`).
     Macos,
     /// Windows: a directory with the runner as `<name>.exe` (the app's
     /// icon embedded) and the bundle, and the same as a `.zip`.
@@ -1134,6 +1135,9 @@ pub(crate) struct PackageOptions<'a> {
     pub(crate) id: Option<&'a str>,
     /// Code signing identity (iOS device builds and macOS packages).
     pub(crate) sign: Option<&'a str>,
+    /// macOS: assemble the `.app` only, without signing it or writing an
+    /// update archive (`--no-sign`).
+    pub(crate) no_sign: bool,
     /// Provisioning profiles (device builds): the app's, and one for each of
     /// its app extensions (`ios.extensions`), found by bundle identifier; on
     /// macOS the app's.
@@ -1975,6 +1979,7 @@ pub(crate) fn package(mut options: PackageOptions<'_>) -> anyhow::Result<()> {
     if options.arch.is_some() && options.target != PackageTarget::Macos {
         bail!("--arch only applies to --target macos");
     }
+    check_no_sign_options(&options)?;
     if options.device.is_some() {
         if !matches!(
             options.target,
@@ -2087,7 +2092,7 @@ pub(crate) fn package(mut options: PackageOptions<'_>) -> anyhow::Result<()> {
         );
     }
     // The profile is checked before the long build, not after it.
-    if options.target == PackageTarget::Macos {
+    if options.target == PackageTarget::Macos && !options.no_sign {
         macos_signing(&options, config, &id)?;
     }
     let executable = executable_name(&name);
@@ -2954,20 +2959,44 @@ fn android_sounds(config: &AppConfig, built: &crate::build::Built) -> Vec<(Strin
 /// the icon as `AppIcon.icns`, and any `macos.extensions` in
 /// `Contents/PlugIns/`; signed ad hoc by default (Apple silicon runs no
 /// unsigned code) or with `--sign` (Hardened Runtime and secure timestamp),
-/// then verified with `codesign --verify --deep --strict`.
+/// then verified with `codesign --verify --deep --strict`. With `--no-sign`,
+/// assembles the `.app` only and skips signing, verification and the update
+/// archive.
 fn package_macos(
     options: &PackageOptions<'_>,
     config: &AppConfig,
     app: &App<'_>,
     built: &crate::build::Built,
 ) -> anyhow::Result<()> {
+    let mut runners = macos_runners(options.arch)?;
+    let linked = link_macos_runner(options, config, built, &mut runners);
+    let result = package_macos_bundle(options, config, app, built, &runners);
+    if let Some(linked) = linked {
+        let _ = fs::remove_file(linked);
+    }
+    result
+}
+
+/// Assembles `<out>/<name>.app` from `runners`, then signs, verifies and
+/// archives it unless `options.no_sign` asks for the unsigned `.app` only.
+fn package_macos_bundle(
+    options: &PackageOptions<'_>,
+    config: &AppConfig,
+    app: &App<'_>,
+    built: &crate::build::Built,
+    runners: &[MacRunner],
+) -> anyhow::Result<()> {
     let App {
         name,
         id,
         executable,
     } = *app;
-    let mut runners = macos_runners(options.arch)?;
-    let linked = link_macos_runner(options, config, built, &mut runners);
+    if runners.is_empty() {
+        bail!("no macOS release runner found");
+    }
+    for runner in runners {
+        check_macos_runner(&runner.path)?;
+    }
     let app = options.out.join(format!("{name}.app"));
     let step = ui::Step::start(format!("packaging {}", ui::path(&app)));
     if app.exists() {
@@ -2979,10 +3008,7 @@ fn package_macos(
     let nsh = resources.join("nsh");
     fs::create_dir_all(&macos)?;
     fs::create_dir_all(&nsh)?;
-    install_macos_runner(&runners, &macos.join(executable))?;
-    if let Some(linked) = linked {
-        let _ = fs::remove_file(linked);
-    }
+    install_macos_runner(runners, &macos.join(executable))?;
     // A Rust app has no bundle: the runner mounts its root.
     if !built.rust_root {
         fs::write(nsh.join("bundle.nshc"), &built.bytecode)?;
@@ -3034,6 +3060,17 @@ fn package_macos(
     plist::Value::Dictionary(plist)
         .to_file_xml(contents.join("Info.plist"))
         .context("write Info.plist")?;
+    if options.no_sign {
+        step.done(format!("packaged {} (unsigned)", ui::path(&app)));
+        if config.updater.is_some() {
+            ui::note(
+                "signing and update archive skipped (--no-sign): sign the app before archiving or distributing it",
+            );
+        } else {
+            ui::note("signing skipped (--no-sign): sign the app before running or distributing it");
+        }
+        return Ok(());
+    }
     let identity = options.sign.unwrap_or("-");
     let store = options.format == crate::android::Format::Pkg;
     let (profile, entitlements) = macos_signing(options, config, id)?;
@@ -3216,6 +3253,34 @@ fn clear_path_attributes(path: &Path) -> anyhow::Result<()> {
                 return Err(error("remove"));
             }
         }
+    }
+    Ok(())
+}
+
+/// What `--no-sign` allows: an unsigned macOS `.app` bundle only, with no
+/// signing identity, provisioning profile, Mac App Store package or launch.
+/// Checked before the build, so invalid option combinations fail fast.
+fn check_no_sign_options(options: &PackageOptions<'_>) -> anyhow::Result<()> {
+    if !options.no_sign {
+        return Ok(());
+    }
+    if options.target != PackageTarget::Macos {
+        bail!("--no-sign only applies to --target macos");
+    }
+    if options.sign.is_some() {
+        bail!("--no-sign skips signing: drop --sign or --no-sign");
+    }
+    if options.format == crate::android::Format::Pkg {
+        bail!("--format pkg signs the app for the Mac App Store: drop --no-sign");
+    }
+    if options.installer_sign.is_some() {
+        bail!("--installer-sign signs a Mac App Store package: drop --no-sign");
+    }
+    if !options.profiles.is_empty() {
+        bail!("--profile is embedded in a signed app: drop --no-sign");
+    }
+    if options.run {
+        bail!("--run launches a signed app: drop --no-sign, or sign the app before opening it");
     }
     Ok(())
 }
@@ -3479,6 +3544,27 @@ fn lipo_archs(path: &Path) -> anyhow::Result<Vec<String>> {
         .split_whitespace()
         .map(str::to_owned)
         .collect())
+}
+
+/// Checks that `path` is a macOS Mach-O executable with at least one
+/// recognized architecture, so `--no-sign` cannot assemble a `.app` holding a
+/// non-macOS host stub (ELF or PE) when packaging off macOS.
+fn check_macos_runner(path: &Path) -> anyhow::Result<()> {
+    use std::io::Read as _;
+    let mut header = Vec::new();
+    fs::File::open(path)
+        .with_context(|| format!("open {}", path.display()))?
+        .take(4096)
+        .read_to_end(&mut header)
+        .with_context(|| format!("read {}", path.display()))?;
+    if macho_archs(&header).is_none_or(|archs| archs.is_empty()) {
+        bail!(
+            "the macOS release runner {} is not a macOS Mach-O executable: \
+             package for macOS on macOS, or set NSH_RUNTIME to a macOS runtime",
+            path.display()
+        );
+    }
+    Ok(())
 }
 
 /// The architectures of a Mach-O file, as `lipo -archs` names them: those
@@ -4540,6 +4626,7 @@ mod tests {
                 config: AppConfig::default(),
                 id: None,
                 sign: None,
+                no_sign: false,
                 profiles: &[],
                 installer_sign: None,
                 keystore: None,
@@ -4582,6 +4669,7 @@ mod tests {
             config,
             id: None,
             sign,
+            no_sign: false,
             profiles,
             installer_sign,
             keystore: None,
@@ -4637,6 +4725,169 @@ mod tests {
         );
     }
 
+    /// `--no-sign` only applies to an unsigned macOS `.app` bundle and refuses
+    /// other targets or conflicting signing/store/launch flags before building.
+    #[test]
+    fn no_sign_only_applies_to_unsigned_macos_app_bundles() {
+        let base = |target| PackageOptions {
+            entry: Path::new("App.tsx"),
+            target,
+            out: Path::new(".nsh/out"),
+            config: AppConfig::default(),
+            id: None,
+            sign: None,
+            no_sign: true,
+            profiles: &[],
+            installer_sign: None,
+            keystore: None,
+            abis: &[],
+            format: crate::android::Format::Apk,
+            arch: None,
+            run: false,
+            device: None,
+            asset_url: None,
+            shared_runtime: false,
+            development: false,
+        };
+        for target in [
+            PackageTarget::Linux,
+            PackageTarget::Windows,
+            PackageTarget::Ios,
+            PackageTarget::IosSimulator,
+            PackageTarget::Android,
+            PackageTarget::Web,
+            PackageTarget::Tui,
+        ] {
+            assert_eq!(
+                package(base(target)).unwrap_err().to_string(),
+                "--no-sign only applies to --target macos",
+                "{target:?}"
+            );
+        }
+
+        let mut with_sign = base(PackageTarget::Macos);
+        with_sign.sign = Some("Developer ID Application: Acme (TEAMID)");
+        assert_eq!(
+            package(with_sign).unwrap_err().to_string(),
+            "--no-sign skips signing: drop --sign or --no-sign"
+        );
+
+        let mut with_ad_hoc = base(PackageTarget::Macos);
+        with_ad_hoc.sign = Some("-");
+        assert_eq!(
+            package(with_ad_hoc).unwrap_err().to_string(),
+            "--no-sign skips signing: drop --sign or --no-sign"
+        );
+
+        let mut with_pkg = base(PackageTarget::Macos);
+        with_pkg.format = crate::android::Format::Pkg;
+        assert_eq!(
+            package(with_pkg).unwrap_err().to_string(),
+            "--format pkg signs the app for the Mac App Store: drop --no-sign"
+        );
+
+        let mut with_installer_sign = base(PackageTarget::Macos);
+        with_installer_sign.installer_sign =
+            Some("3rd Party Mac Developer Installer: Acme (TEAMID)");
+        assert_eq!(
+            package(with_installer_sign).unwrap_err().to_string(),
+            "--installer-sign signs a Mac App Store package: drop --no-sign"
+        );
+
+        let profile = [PathBuf::from("App.provisionprofile")];
+        let mut with_profile = base(PackageTarget::Macos);
+        with_profile.profiles = &profile;
+        assert_eq!(
+            package(with_profile).unwrap_err().to_string(),
+            "--profile is embedded in a signed app: drop --no-sign"
+        );
+
+        let mut with_run = base(PackageTarget::Macos);
+        with_run.run = true;
+        assert_eq!(
+            package(with_run).unwrap_err().to_string(),
+            "--run launches a signed app: drop --no-sign, or sign the app before opening it"
+        );
+
+        let mut with_aab = base(PackageTarget::Macos);
+        with_aab.format = crate::android::Format::Aab;
+        assert_eq!(
+            package(with_aab).unwrap_err().to_string(),
+            "--format aab only applies to --target android"
+        );
+    }
+
+    /// `--no-sign` refuses a non-Mach-O runner (such as a Linux ELF or Windows
+    /// PE stub built off macOS, or a universal header with zero slices) before
+    /// replacing any existing `.app` bundle.
+    #[test]
+    fn macos_no_sign_rejects_non_macho_runner_before_replacing_bundle() {
+        let dir = std::env::temp_dir().join(format!(
+            "nsh-macos-no-sign-non-macho-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        let out = dir.join("out");
+        let sentinel = out.join("Demo.app/Contents/sentinel");
+        fs::create_dir_all(sentinel.parent().unwrap()).unwrap();
+        fs::write(&sentinel, b"keep").unwrap();
+
+        let config = AppConfig::default();
+        let built = crate::build::rust_root();
+        let app_meta = App {
+            name: "Demo",
+            id: "com.example.demo",
+            executable: "Demo",
+        };
+        let options = PackageOptions {
+            entry: &dir,
+            target: PackageTarget::Macos,
+            out: &out,
+            config: AppConfig::default(),
+            id: None,
+            sign: None,
+            no_sign: true,
+            profiles: &[],
+            installer_sign: None,
+            keystore: None,
+            abis: &[],
+            format: crate::android::Format::Apk,
+            arch: None,
+            run: false,
+            device: None,
+            asset_url: None,
+            shared_runtime: false,
+            development: false,
+        };
+
+        for (name, bytes) in [
+            ("elf", b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00".as_slice()),
+            (
+                "pe",
+                b"MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00".as_slice(),
+            ),
+            ("empty-fat", b"\xca\xfe\xba\xbe\x00\x00\x00\x00".as_slice()),
+        ] {
+            let runner_path = dir.join(format!("runner-{name}"));
+            fs::write(&runner_path, bytes).unwrap();
+            let runners = [MacRunner {
+                path: runner_path,
+                arch: None,
+                fat: false,
+            }];
+            let error = package_macos_bundle(&options, &config, &app_meta, &built, &runners)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains("not a macOS Mach-O executable"),
+                "{name}: {error}"
+            );
+            assert_eq!(fs::read(&sentinel).unwrap(), b"keep", "{name}");
+        }
+
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn productbuild_installs_the_app_in_applications() {
         let args: Vec<String> = productbuild_args(
@@ -4672,6 +4923,7 @@ mod tests {
             config: AppConfig::default(),
             id: None,
             sign: None,
+            no_sign: false,
             profiles: &[],
             installer_sign: None,
             keystore: None,
@@ -4762,6 +5014,180 @@ mod tests {
         }
         // The part taken out is not left beside the executable.
         assert!(!dir.join("Thin.x86_64").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// `--no-sign` assembles the `.app` bundle (including embedded extensions
+    /// and runtime updater config) without signing, verifying, writing
+    /// entitlements files or archiving an update tarball; default packaging
+    /// still performs all of them.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_no_sign_assembles_app_without_signing_or_update_archive() {
+        let dir = std::env::temp_dir().join(format!("nsh-macos-no-sign-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let source = dir.join("main.c");
+        fs::write(&source, "int main(void) { return 0; }\n").unwrap();
+        let runner_bin = dir.join("runner");
+        let status = Command::new("cc")
+            .env_remove("IPHONEOS_DEPLOYMENT_TARGET")
+            .args(["-o"])
+            .arg(&runner_bin)
+            .arg(&source)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        let archs = lipo_archs(&runner_bin).unwrap();
+        let platforms = macos_update_platforms(&archs);
+        assert_eq!(platforms.len(), 1);
+        let expected_archive = format!("Demo-1.2.3-{}.tar.gz", platforms[0]);
+
+        let ext_src = dir.join("Share.appex");
+        fs::create_dir_all(ext_src.join("Contents/MacOS")).unwrap();
+        fs::copy(&runner_bin, ext_src.join("Contents/MacOS/Share")).unwrap();
+        let mut ext_plist = plist::Dictionary::new();
+        ext_plist.insert("CFBundleIdentifier".into(), "com.example.demo.share".into());
+        ext_plist.insert("CFBundleExecutable".into(), "Share".into());
+        ext_plist.insert(
+            "CFBundleSupportedPlatforms".into(),
+            plist::Value::Array(vec!["MacOSX".into()]),
+        );
+        plist::Value::Dictionary(ext_plist)
+            .to_file_xml(ext_src.join("Contents/Info.plist"))
+            .unwrap();
+
+        let make_config = || -> AppConfig {
+            serde_json::from_value(serde_json::json!({
+                "name": "Demo",
+                "id": "com.example.demo",
+                "version": "1.2.3",
+                "build": 4,
+                "updater": { "github": "example/demo" },
+                "macos": {
+                    "entitlements": { "com.apple.security.app-sandbox": true },
+                    "extensions": [{
+                        "path": ext_src,
+                        "entitlements": { "com.apple.security.app-sandbox": true }
+                    }]
+                }
+            }))
+            .unwrap()
+        };
+
+        let runners = [MacRunner {
+            path: runner_bin.clone(),
+            arch: None,
+            fat: false,
+        }];
+        let app_meta = App {
+            name: "Demo",
+            id: "com.example.demo",
+            executable: "Demo",
+        };
+
+        let run_case = |out: &Path, no_sign: bool| {
+            fs::create_dir_all(out).unwrap();
+            let config = make_config();
+            let mut built = crate::build::rust_root();
+            built.rust_root = false;
+            built.bytecode = b"demo-bytecode".to_vec();
+            crate::updater::add_config(&config, app_meta.id, &dir, out, &mut built).unwrap();
+            let options = PackageOptions {
+                entry: &dir,
+                target: PackageTarget::Macos,
+                out,
+                config: make_config(),
+                id: None,
+                sign: None,
+                no_sign,
+                profiles: &[],
+                installer_sign: None,
+                keystore: None,
+                abis: &[],
+                format: crate::android::Format::Apk,
+                arch: None,
+                run: false,
+                device: None,
+                asset_url: None,
+                shared_runtime: false,
+                development: false,
+            };
+            package_macos_bundle(&options, &config, &app_meta, &built, &runners).unwrap();
+        };
+
+        let unsigned_out = dir.join("unsigned");
+        run_case(&unsigned_out, true);
+        let unsigned_app = unsigned_out.join("Demo.app");
+        assert!(unsigned_app.join("Contents/Info.plist").is_file());
+        assert!(unsigned_app.join("Contents/MacOS/Demo").is_file());
+        assert!(
+            unsigned_app
+                .join("Contents/Resources/nsh/bundle.nshc")
+                .is_file()
+        );
+        assert!(
+            unsigned_app
+                .join("Contents/Resources/nsh/app.json")
+                .is_file()
+        );
+        assert!(
+            unsigned_app
+                .join("Contents/Resources/nsh/assets")
+                .join(nsh_updater::CONFIG_ASSET)
+                .is_file()
+        );
+        let embedded_ext = unsigned_app.join("Contents/PlugIns/Share.appex");
+        let embedded_info = plist::Value::from_file(embedded_ext.join("Contents/Info.plist"))
+            .unwrap()
+            .into_dictionary()
+            .unwrap();
+        assert_eq!(
+            embedded_info
+                .get("CFBundleShortVersionString")
+                .and_then(plist::Value::as_string),
+            Some("1.2.3")
+        );
+        assert_eq!(
+            embedded_info
+                .get("CFBundleVersion")
+                .and_then(plist::Value::as_string),
+            Some("4")
+        );
+        assert!(!unsigned_app.join("Contents/_CodeSignature").exists());
+        assert!(!embedded_ext.join("Contents/_CodeSignature").exists());
+        assert!(codesign_verify(&unsigned_app).is_err());
+        assert!(!unsigned_out.join("Demo.entitlements").exists());
+        assert!(
+            !unsigned_out
+                .join("com.example.demo.share.entitlements")
+                .exists()
+        );
+        assert!(!unsigned_out.join(&expected_archive).exists());
+
+        let signed_out = dir.join("signed");
+        run_case(&signed_out, false);
+        let signed_app = signed_out.join("Demo.app");
+        assert!(
+            signed_app
+                .join("Contents/_CodeSignature/CodeResources")
+                .is_file()
+        );
+        assert!(
+            signed_app
+                .join("Contents/PlugIns/Share.appex/Contents/_CodeSignature/CodeResources")
+                .is_file()
+        );
+        codesign_verify(&signed_app).unwrap();
+        assert!(signed_out.join("Demo.entitlements").is_file());
+        assert!(
+            signed_out
+                .join("com.example.demo.share.entitlements")
+                .is_file()
+        );
+        assert!(signed_out.join(&expected_archive).is_file());
+
         fs::remove_dir_all(&dir).unwrap();
     }
 

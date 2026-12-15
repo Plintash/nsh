@@ -219,6 +219,7 @@ Declared in `nsh.json`, enforced natively, in development too. They bound TSX, a
 
 ```sh
 nsh package --target macos            # ad hoc signed .app
+nsh package --target macos --no-sign  # unsigned .app only (no signing or update archive)
 nsh package --target linux            # <Name>/ and <Name>.tar.gz
 nsh package --target windows          # <Name>\ and <Name>.zip
 nsh package --target ios-simulator --run
